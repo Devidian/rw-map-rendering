@@ -54,7 +54,7 @@ describe('NativeMapSource', () => {
     const calls: string[] = [];
     const source = new NativeMapSource(async (url) => {
       calls.push(url.toString());
-      const offset = new URL(url).searchParams.get('offset');
+      const offset = new URL(url.toString()).searchParams.get('offset');
       return new Response(JSON.stringify({
         schemaVersion: 1,
         full: false,
@@ -105,14 +105,14 @@ describe('NativeMapSource', () => {
     }));
 
     await expect(source.fetchMapData({ ip: '127.0.0.1', port: 4255, baseUrl: 'http://127.0.0.1:3000' }))
-      .rejects.toEqual(expect.objectContaining<MapExportBusyError>({ retryAfterMs: 2000 }));
+      .rejects.toEqual(expect.objectContaining<Partial<MapExportBusyError>>({ retryAfterMs: 2000 }));
   });
 
   test('reports the full missing source URL for a 404', async () => {
     const source = new NativeMapSource(async () => new Response('', { status: 404 }));
 
     await expect(source.fetchMapData({ ip: '127.0.0.1', port: 4255, baseUrl: 'http://127.0.0.1:3000' }))
-      .rejects.toEqual(expect.objectContaining<MapSourceNotFoundError>({
+      .rejects.toEqual(expect.objectContaining<Partial<MapSourceNotFoundError>>({
         url: 'http://127.0.0.1:3000/plugins/oz---admin-utils/map?limit=100&offset=0',
       }));
   });

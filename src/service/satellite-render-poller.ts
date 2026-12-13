@@ -1,3 +1,4 @@
+import { defaultLogger } from '../utils/logger.js';
 import type { RenderServerConfig } from '../interfaces/render-server-config.js';
 import { serverIdFor } from '../utils/server-id.js';
 import type { NativeSatelliteSource } from './native-satellite-source.js';
@@ -14,6 +15,7 @@ export class SatelliteRenderPoller {
   ) {}
 
   async pollServer(server: RenderServerConfig): Promise<void> {
+    const started = Date.now();
     const serverId = serverIdFor(server.ip, server.port);
     const cursor = (await this.state.getServerState(serverId)).satelliteCursor;
     const result = await this.source.changes(server, cursor);
@@ -24,6 +26,7 @@ export class SatelliteRenderPoller {
       await this.renderer.render(serverId, images);
       const changedFiles = this.renderer.takeChangedPaths(serverId);
       await this.publisher?.publishServer(serverId, changedFiles);
+      defaultLogger.info(`Satellite ${serverId} chunks=${images.length} files=${changedFiles.length} durationMs=${Date.now() - started}`);
     }
     await this.state.setSatelliteCursor(serverId, result.nextChange);
   }

@@ -129,6 +129,6 @@ describe('RendererRuntime', () => {
 
   it('formats a missing map source without an Error prefix', () => {
     expect(mapRenderPollErrorMessage(new MapSourceNotFoundError('http://example.test/plugins/oz---admin-utils/map')))
-      .toBe('Map render poll failed: Source url http://example.test/plugins/oz---admin-utils/map not found (404)');
+      .toBe('Map source not found (404)');
   });
 });

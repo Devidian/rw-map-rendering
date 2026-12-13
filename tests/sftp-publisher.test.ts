@@ -2,6 +2,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { jest } from '@jest/globals';
+import { SftpQueue } from '../src/service/sftp-queue.js';
 import { SftpPublisher } from '../src/service/sftp-publisher.js';
 
 const serverId = 'server-1234567890abcdef12345678';
@@ -26,10 +27,9 @@ describe('SftpPublisher', () => {
     const publisher = new SftpPublisher(root, config, async (_command, args) => { calls.push(args); });
 
     await publisher.publishServer(serverId);
-    publisher.stop();
 
     expect(calls).toEqual([[
-      '--config', '/config/rclone.conf', 'copy', '--transfers', '2', '--checkers', '2',
+      '--config', '/config/rclone.conf', 'copy', '--transfers', '2', '--checkers', '2', '--exclude', '*.tmp',
       '--no-traverse', '--max-age', '3600000ms', path.join(root, serverId), `webspace:maps/${serverId}`,
     ]]);
   });
@@ -42,7 +42,6 @@ describe('SftpPublisher', () => {
       uploadedFiles = (await readFile(commandArgs[commandArgs.indexOf('--files-from') + 1], 'utf8')).trim().split('\n');
     });
     await publisher.publishServer(serverId, ['8/0/0.png', 'metadata.json', '8/0/0.png']);
-    publisher.stop();
     expect(uploadedFiles).toEqual(['8/0/0.png', 'metadata.json']);
     expect(args).toContain('--no-traverse');
     expect(args).not.toContain('--max-age');
@@ -61,28 +60,28 @@ describe('SftpPublisher', () => {
 
   it('runs idle and hourly full syncs within the dedicated server directory', async () => {
     jest.useFakeTimers();
-    const publisher = new SftpPublisher(root, config, async () => undefined);
-    const sync = jest.spyOn(publisher, 'syncServer').mockResolvedValue(undefined);
+    const publisher = new SftpQueue(root, config, false, () => async () => undefined);
+    const sync = jest.spyOn(publisher, 'syncServer').mockImplementation(() => undefined);
     publisher.start([serverId]);
-    await publisher.publishServer(serverId);
+    await publisher.publishServer(serverId, ['metadata.json']);
     await jest.advanceTimersByTimeAsync(299000);
-    await publisher.publishServer(serverId);
+    await publisher.publishServer(serverId, ['metadata.json']);
     await jest.advanceTimersByTimeAsync(300000);
     expect(sync).toHaveBeenCalledTimes(1);
     await jest.advanceTimersByTimeAsync(3001000);
-    publisher.stop();
+    await publisher.stop();
     expect(sync).toHaveBeenCalledTimes(2);
     expect(sync).toHaveBeenCalledWith(serverId);
   });
 
   it('keeps direct uploads active when full sync timers are disabled', async () => {
     jest.useFakeTimers();
-    const publisher = new SftpPublisher(root, { ...config, idleSyncMs: 0, fullSyncMs: 0 }, async () => undefined);
-    const sync = jest.spyOn(publisher, 'syncServer').mockResolvedValue(undefined);
+    const publisher = new SftpQueue(root, { ...config, idleSyncMs: 0, fullSyncMs: 0 }, false, () => async () => undefined);
+    const sync = jest.spyOn(publisher, 'syncServer').mockImplementation(() => undefined);
     publisher.start([serverId]);
     await publisher.publishServer(serverId, ['metadata.json']);
     await jest.advanceTimersByTimeAsync(86400000);
-    publisher.stop();
+    await publisher.stop();
     expect(sync).not.toHaveBeenCalled();
   });
 
@@ -93,7 +92,7 @@ describe('SftpPublisher', () => {
     const publisher = new SftpPublisher(root, config, async (_command, args) => { calls.push(args); });
     await publisher.syncServer(serverId);
     expect(calls).toEqual([[
-      '--config', '/config/rclone.conf', 'sync', '--transfers', '2', '--checkers', '2',
+      '--config', '/config/rclone.conf', 'sync', '--transfers', '2', '--checkers', '2', '--exclude', '*.tmp',
       path.join(root, serverId), `webspace:maps/${serverId}`,
     ]]);
   });
@@ -106,7 +105,6 @@ describe('SftpPublisher', () => {
       async (_command, args) => { calls.push(args); }, true);
     await publisher.publishServer(serverId, ['8/-2.zip']);
     await publisher.syncServer(serverId);
-    publisher.stop();
     expect(calls.map((args) => args[2])).toEqual(['copy', 'move', 'sync', 'sync', 'move']);
     expect(calls[0]).toContain('--sftp-set-modtime=false');
     expect(calls[0]).toContain('1');
@@ -128,7 +126,6 @@ describe('SftpPublisher', () => {
     });
     await expect(publisher.publishServer(serverId)).rejects.toThrow('SFTP unavailable');
     await expect(publisher.syncServer(serverId)).resolves.toBeUndefined();
-    publisher.stop();
     expect(modes).toEqual(['copy', 'sync']);
   });
 
@@ -141,14 +138,13 @@ describe('SftpPublisher', () => {
     });
     await publisher.publishServer(serverId);
     await publisher.syncServer(serverId);
-    publisher.stop();
     expect(calls[0].at(-1)).toBe(`webspace:${serverId}`);
     expect(calls[1].at(-1)).toBe(`webspace:${serverId}`);
   });
 
   it('rejects ambiguous targets and invalid server IDs before any upload', () => {
-    expect(() => new SftpPublisher(root, { ...config, target: 'webspace:/' })).toThrow('remote root or directory');
-    expect(() => new SftpPublisher(root, { ...config, target: 'webspace:../outside' })).toThrow('remote root or directory');
+    expect(() => new SftpPublisher(root, { ...config, target: 'webspace:/' }, async () => undefined)).toThrow('remote root or directory');
+    expect(() => new SftpPublisher(root, { ...config, target: 'webspace:../outside' }, async () => undefined)).toThrow('remote root or directory');
     const publisher = new SftpPublisher(root, config, async () => { throw new Error('unexpected upload'); });
     expect(() => publisher.publishServer('../wrong')).toThrow('Invalid map server ID');
     expect(() => publisher.publishServer(serverId, ['../outside.png'])).toThrow('Invalid relative tile path');

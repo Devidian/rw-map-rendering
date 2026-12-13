@@ -10,7 +10,7 @@ export function createApp(runtime?: Pick<RendererRuntime, 'status'>): express.Ex
     res.once('finish', () => {
       defaultLogger.debug('HTTP request completed:', {
         method: req.method,
-        path: req.originalUrl,
+        path: req.route?.path ?? 'unknown',
         statusCode: res.statusCode,
         durationMs: Date.now() - startedAt,
       });

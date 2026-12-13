@@ -2,7 +2,7 @@ import type { TilePublisher } from '../interfaces/tile-publisher.js';
 import { defaultLogger } from '../utils/logger.js';
 import { ArchiveTileStore } from './archive-tile-store.js';
 import { RsyncPublisher } from './rsync-publisher.js';
-import { SftpPublisher } from './sftp-publisher.js';
+import { SftpQueue } from './sftp-queue.js';
 
 export class ArchivePublisher implements TilePublisher {
   private readonly seeds = new Map<string, Promise<void>>();
@@ -10,7 +10,7 @@ export class ArchivePublisher implements TilePublisher {
   constructor(
     private readonly store: ArchiveTileStore,
     private readonly rsync: RsyncPublisher,
-    private readonly sftp?: SftpPublisher,
+    private readonly sftp?: SftpQueue,
   ) {}
 
   start(serverIds: string[]): void {
@@ -24,11 +24,15 @@ export class ArchivePublisher implements TilePublisher {
         defaultLogger.error(`Archive initial publication failed for ${serverId}:`, error);
       });
     }
-    void previous.then(() => this.sftp?.start(serverIds), () => this.sftp?.start(serverIds));
+    this.sftp?.start(serverIds);
   }
 
-  stop(): void {
-    this.sftp?.stop();
+  status(): string {
+    return this.sftp?.status() ?? '';
+  }
+
+  async stop(): Promise<void> {
+    await this.sftp?.stop();
   }
 
   async publishServer(serverId: string, changedFiles?: string[]): Promise<void> {
@@ -46,6 +50,6 @@ export class ArchivePublisher implements TilePublisher {
   private async seed(serverId: string): Promise<void> {
     if (!await this.store.buildMissingOrStale(serverId)) return;
     await this.rsync.publishServer(serverId);
-    await this.sftp?.syncServer(serverId);
+    this.sftp?.syncServer(serverId);
   }
 }

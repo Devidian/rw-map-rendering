@@ -11,7 +11,7 @@ import { RsyncPublisher } from './rsync-publisher.js';
 import { NativeSatelliteSource } from './native-satellite-source.js';
 import { SatelliteTileRenderer } from './satellite-tile-renderer.js';
 import { SatelliteRenderPoller } from './satellite-render-poller.js';
-import { SftpPublisher } from './sftp-publisher.js';
+import { SftpQueue } from './sftp-queue.js';
 import { ArchiveTileStore } from './archive-tile-store.js';
 import { ArchivePublisher } from './archive-publisher.js';
 import type { TilePublisher } from '../interfaces/tile-publisher.js';
@@ -24,6 +24,7 @@ export interface RendererRuntimeStatus {
 
 export class RendererRuntime {
   private readonly timers = new Set<NodeJS.Timeout>();
+  private summary?: NodeJS.Timeout;
   private started = false;
   private stopped = false;
 
@@ -32,7 +33,7 @@ export class RendererRuntime {
     private readonly poller: Pick<MapRenderPoller, 'pollServer'>,
     private readonly intervalMs: number = AppConfig.pollIntervalMs,
     private readonly satellitePoller?: Pick<SatelliteRenderPoller, 'pollServer'>,
-    private readonly publisher?: { start(serverIds: string[]): void; stop(): void },
+    private readonly publisher?: { start(serverIds: string[]): void; stop(): void; status?(): string },
   ) {}
 
   start(): void {
@@ -46,7 +47,13 @@ export class RendererRuntime {
       group.push(server);
       groups.set(serverId, group);
     }
-    for (const group of groups.values()) {
+    const active = new Set<string>();
+    const failed = new Set<string>();
+    defaultLogger.info(`Renderer started sources=${groups.size} intervalMs=${this.intervalMs}`);
+    this.summary = setInterval(() => {
+      defaultLogger.info(`Renderer status sources=${groups.size} active=${[...active].join(',') || 'none'} failed=${[...failed].join(',') || 'none'} ${this.publisher?.status?.() ?? ''}`);
+    }, 60000).unref();
+    for (const [id, group] of groups) {
       const schedule = (delay: number) => {
         const timer = setTimeout(() => {
           this.timers.delete(timer);
@@ -57,17 +64,27 @@ export class RendererRuntime {
       const run = async () => {
         for (const server of group) {
           if (this.stopped) break;
-          try { await this.poller.pollServer(server); }
-          catch (error) {
-            const message = mapRenderPollErrorMessage(error);
-            if (message) defaultLogger.error(message);
-            else defaultLogger.error('Map render poll failed:', error);
+          active.add(id);
+          const started = Date.now();
+          try {
+            const result = await this.poller.pollServer(server);
+            failed.delete(id + '/terrain');
+            if (result.rendered) defaultLogger.info(`Terrain ${id} chunks=${result.rendered} durationMs=${Date.now() - started}`);
+          } catch (error) {
+            failed.add(id + '/terrain');
+            defaultLogger.error(`Terrain ${id} failed durationMs=${Date.now() - started}`, mapRenderPollErrorMessage(error) ?? error);
           }
           if (!this.stopped && this.satellitePoller) {
-            try { await this.satellitePoller.pollServer(server); }
-            catch (error) { defaultLogger.error('Satellite render poll failed:', error); }
+            try {
+              await this.satellitePoller.pollServer(server);
+              failed.delete(id + '/satellite');
+            } catch (error) {
+              failed.add(id + '/satellite');
+              defaultLogger.error(`Satellite ${id} failed`, error);
+            }
           }
         }
+        active.delete(id);
         if (!this.stopped) schedule(this.intervalMs);
       };
       schedule(0);
@@ -76,6 +93,7 @@ export class RendererRuntime {
 
   stop(): void {
     this.stopped = true;
+    clearInterval(this.summary);
     this.publisher?.stop();
     for (const timer of this.timers) clearTimeout(timer);
     this.timers.clear();
@@ -88,7 +106,7 @@ export class RendererRuntime {
 
 export function mapRenderPollErrorMessage(error: unknown): string | undefined {
   return error instanceof MapSourceNotFoundError
-    ? `Map render poll failed: Source url ${error.url} not found (404)`
+    ? `Map source not found (404)`
     : undefined;
 }
 
@@ -101,12 +119,12 @@ export function startRendererRuntime(): RendererRuntime {
     target: AppConfig.rsyncTarget,
     sshKeyFile: AppConfig.rsyncSshKeyFile,
   }, undefined, mode === 'raw');
-  const sftpPublisher = AppConfig.sftpTarget ? new SftpPublisher(publicationRoot, {
+  const sftpPublisher = AppConfig.sftpTarget ? new SftpQueue(publicationRoot, {
     target: AppConfig.sftpTarget,
     configFile: AppConfig.sftpConfigFile,
     idleSyncMs: AppConfig.sftpIdleSyncMs,
     fullSyncMs: AppConfig.sftpFullSyncMs,
-  }, undefined, mode === 'archive') : undefined;
+  }, mode === 'archive') : undefined;
   const rawPublisher: TilePublisher = {
     publishServer: async (serverId: string, changedFiles?: string[]): Promise<void> => {
       await rsyncPublisher.publishServer(serverId);

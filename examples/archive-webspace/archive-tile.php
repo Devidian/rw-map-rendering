@@ -24,11 +24,10 @@ if (!is_string($server) || !preg_match('/^server-[a-f0-9]{24}$/D', $server)
     exit;
 }
 
-$archivePath = __DIR__ . '/' . $server . '/'
-    . ($layer === 'satellite' ? 'satellite/' : '') . $zoom . '/' . $x . '.zip';
+$layerRoot = __DIR__ . '/' . $server . ($layer === 'satellite' ? '/satellite' : '');
+$archivePath = $layerRoot . '/' . $zoom . '/' . $x . '.zip';
 if (!is_file($archivePath)) {
-    http_response_code(404);
-    exit;
+    serveMissingTile($layerRoot);
 }
 
 $archive = new ZipArchive();
@@ -41,8 +40,7 @@ $entryName = $y . '.png';
 $entry = $archive->statName($entryName);
 if ($entry === false) {
     $archive->close();
-    http_response_code(404);
-    exit;
+    serveMissingTile($layerRoot);
 }
 $stream = $archive->getStream($entryName);
 if ($stream === false) {
@@ -60,3 +58,21 @@ if ($_SERVER['REQUEST_METHOD'] !== 'HEAD') {
 }
 fclose($stream);
 $archive->close();
+
+function serveMissingTile($layerRoot) {
+    if (!is_file($layerRoot . '/metadata.json')) {
+        http_response_code(404);
+        exit;
+    }
+
+    // Transparent 1×1 PNG. A later render can fill this position.
+    $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNgYAAAAAMAASsJTYQAAAAASUVORK5CYII=');
+    header('Content-Type: image/png');
+    header('Content-Length: ' . strlen($png));
+    header('Cache-Control: no-store');
+    header('X-Content-Type-Options: nosniff');
+    if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+        echo $png;
+    }
+    exit;
+}

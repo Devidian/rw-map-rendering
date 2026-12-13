@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## [0.1.9] - 2026-12-13
+
+- fix: keep local rendering and other server uploads running during SFTP outages. Journal changed paths and retry bounded rclone attempts automatically.
+- fix: timestamp renderer logs in UTC and report publication failures, progress and recovery.
+- fix: serve transparent missing tiles for published layers in the Apache/PHP example and revalidate metadata.
+
 ## [0.1.8] - 2026-11-27
 
 - perf: schedule polling independently per server ID so a slow server no longer delays the others. Terrain and satellite polling for the same ID retain their order.

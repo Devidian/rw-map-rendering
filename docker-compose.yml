@@ -19,6 +19,7 @@ services:
       SFTP_CONFIG_FILE: /app/config/rclone.conf
       SFTP_IDLE_SYNC_MS: ${SFTP_IDLE_SYNC_MS:-300000}
       SFTP_FULL_SYNC_MS: ${SFTP_FULL_SYNC_MS:-3600000}
+      SFTP_ATTEMPT_MS: ${SFTP_ATTEMPT_MS:-900000}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     volumes:
       - ${RENDER_SERVERS_CONFIG_FILE:?Set RENDER_SERVERS_CONFIG_FILE in .env}:/app/config/server-config.json:ro

@@ -52,7 +52,6 @@ export class MapRenderPoller {
     }
     defaultLogger.debug('Map render poll completed:', {
       serverId,
-      baseUrl: server.baseUrl,
       fetched: response.chunks.length,
       rendered: response.chunks.length,
       cursor: response.nextChange ?? current.cursor,

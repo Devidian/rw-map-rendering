@@ -144,7 +144,7 @@ stable tile directory; `baseUrl` is the Rising World HTTP endpoint:
 Create `empty.png` beside the Compose file. It must be a transparent 1×1 PNG:
 
 ```sh
-printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL3NwAAAABJRU5ErkJggg==' | base64 -d > empty.png
+printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNgYAAAAAMAASsJTYQAAAAASUVORK5CYII=' | base64 -d > empty.png
 ```
 
 `Caddyfile`:
@@ -291,6 +291,7 @@ state and let the renderer perform a full sync.
 | `SFTP_TARGET` | empty | Optional rclone SFTP destination base, e.g. `webspace:` for the login root or `webspace:maps`; each server is published below its own `server-<id>` directory. |
 | `SFTP_CONFIG_FILE` | `/app/config/rclone.conf` | rclone config file inside the container. Mount it read-only when SFTP is enabled. |
 | `SFTP_IDLE_SYNC_MS` | `300000` | Full SFTP sync after this much time without a new rendered batch; `0` disables it. |
+| `SFTP_ATTEMPT_MS` | `900000` | Total deadline in milliseconds for one upload or reconciliation, including archive staging and promotion. Valid range 1000–2147483647. |
 | `SFTP_FULL_SYNC_MS` | `3600000` | Full SFTP sync interval while the renderer runs; `0` disables it. |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error`, or `off`. |
 
@@ -348,6 +349,34 @@ individual PNG publication, set `PUBLISH_MODE=raw` and republish the raw tree;
 remove the archive rewrite rules once raw tiles are present.
 
 ### SFTP tile publication
+
+SFTP is outbound only. One configured destination receives separate server
+trees. The renderer waits for local writes, optional rsync and an atomic
+journal update before committing a changed batch's cursor. SFTP runs in the
+background. Source acknowledgements retain their local cache and rendering
+semantics. A successful poll does not certify remote delivery.
+
+Keep `.state/sftp-raw` under the tile root or `.state/sftp-archive` under
+the archive root private and persistent. Each server journal lists pending
+relative paths. Restart replays the latest local versions even with both
+reconciliation timers disabled. Rewrites during transfer remain pending.
+Use one writer per tree. Drain pending uploads before switching destinations,
+changing modes or rolling back to a version that ignores journals.
+
+The queue runs one attempt per server and at most four concurrently. Direct
+uploads group up to 1000 distinct paths. Repeated full scans coalesce.
+rclone uses a 15 s connection timeout and 60 s I/O idle timeout. The renderer
+kills the child at the attempt deadline and waits for process closure before
+reusing the slot. Failed attempts retry after 5, 10, 20, 40, 80, 160 and then
+300 seconds. Set the deadline above measured full scan and transfer times.
+
+At `LOG_LEVEL=info`, UTC logs report batch sizes, durations, failed operations,
+retry delays, recovery and a 60 s status summary. Use `debug` for command
+phases and stack frames. Remote stderr is reduced to known failure categories.
+Persistent timeouts may indicate an undersized deadline. Check local disk space
+and journal permissions if the backlog persists. Journal size scales with
+distinct unpublished paths. Older rclone versions may expose transient partial
+raw files to web clients. Use archive mode for staged publication.
 
 Set `SFTP_TARGET=webspace:` when the SFTP login root is the web root, or
 `SFTP_TARGET=webspace:maps` for a `maps/` subdirectory. Mount a private rclone config at

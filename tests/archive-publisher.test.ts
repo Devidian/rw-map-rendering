@@ -4,7 +4,7 @@ import path from 'node:path';
 import { ArchivePublisher } from '../src/service/archive-publisher.js';
 import { ArchiveTileStore } from '../src/service/archive-tile-store.js';
 import { RsyncPublisher } from '../src/service/rsync-publisher.js';
-import { SftpPublisher } from '../src/service/sftp-publisher.js';
+import { SftpQueue } from '../src/service/sftp-queue.js';
 
 const serverId = 'server-1234567890abcdef12345678';
 
@@ -23,17 +23,20 @@ describe('ArchivePublisher', () => {
     const sftpCalls: Array<{ args: string[]; files?: string[] }> = [];
     const rsync = new RsyncPublisher(archives, { target: '/www/maps/' },
       async (_command, args) => { rsyncCalls.push(args); }, false);
-    const sftp = new SftpPublisher(archives, {
+    const sftp = new SftpQueue(archives, {
       target: 'webspace:', configFile: '/config/rclone.conf', idleSyncMs: 0, fullSyncMs: 0,
-    }, async (_command, args) => {
+    }, true, () => async (_command, args) => {
       const manifest = args.indexOf('--files-from');
       sftpCalls.push({ args, files: manifest === -1 ? undefined
         : (await readFile(args[manifest + 1], 'utf8')).trim().split('\n') });
-    }, true);
+    });
     const publisher = new ArchivePublisher(new ArchiveTileStore(tiles, archives), rsync, sftp);
     publisher.start([serverId]);
     await publisher.publishServer(serverId, ['8/-2/-3.png', 'metadata.json']);
-    publisher.stop();
+    for (let i = 0; i < 200 && !sftp.status().includes('sftpActive=0'); i++) {
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    await publisher.stop();
 
     expect(rsyncCalls).toHaveLength(2);
     expect(rsyncCalls.every((args) => !args.includes('--delete'))).toBe(true);

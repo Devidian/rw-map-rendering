@@ -16,7 +16,7 @@ export class AppConfig {
   }
 
   static get pollIntervalMs(): number {
-    return boundedInteger(process.env.POLL_INTERVAL_MS, 15000, 1000, Number.MAX_SAFE_INTEGER);
+    return boundedInteger(process.env.POLL_INTERVAL_MS, 15000, 1000, 2147483647);
   }
 
   static get rsyncTarget(): string | undefined {
@@ -47,11 +47,15 @@ export class AppConfig {
   }
 
   static get sftpIdleSyncMs(): number {
-    return boundedInteger(process.env.SFTP_IDLE_SYNC_MS, 300000, 0, Number.MAX_SAFE_INTEGER);
+    return boundedInteger(process.env.SFTP_IDLE_SYNC_MS, 300000, 0, 2147483647);
   }
 
   static get sftpFullSyncMs(): number {
-    return boundedInteger(process.env.SFTP_FULL_SYNC_MS, 3600000, 0, Number.MAX_SAFE_INTEGER);
+    return boundedInteger(process.env.SFTP_FULL_SYNC_MS, 3600000, 0, 2147483647);
+  }
+
+  static get sftpAttemptMs(): number {
+    return boundedInteger(process.env.SFTP_ATTEMPT_MS, 900000, 1000, 2147483647);
   }
 
   static get logLevel(): 'debug' | 'info' | 'warn' | 'error' | 'off' {
