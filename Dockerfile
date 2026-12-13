@@ -30,6 +30,7 @@ ENV SFTP_FULL_SYNC_MS=3600000
 ENV LOG_LEVEL=info
 
 RUN apt-get update \
+  && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
   && apt-get install -y --no-install-recommends openssh-client rsync rclone \
   && rm -rf /var/lib/apt/lists/*
 

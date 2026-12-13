@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## [0.1.10] - 2026-12-13
+
+- fix: update Express to 5.3.0, proxy-addr to 2.0.8 and refresh transitive dependencies.
+- security: apply available Debian package updates when building the runtime image.
+- build: update Yarn, TypeScript, Jest and CI actions. Remove the unused Typia transformer and compiler patch.
+
 ## [0.1.9] - 2026-12-13
 
 - fix: keep local rendering and other server uploads running during SFTP outages. Journal changed paths and retry bounded rclone attempts automatically.
